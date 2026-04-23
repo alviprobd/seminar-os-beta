@@ -1,0 +1,101 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.email.lower() == "alvicourse@gmail.com" || 
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'student') == 'admin')
+      );
+    }
+
+    function isHardcodedAdmin() {
+      return isAuthenticated() && request.auth.token.email.lower() == "alvicourse@gmail.com";
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role']) &&
+             data.uid is string &&
+             data.email is string &&
+             data.role in ['admin', 'student'];
+    }
+
+    match /users/{userId} {
+      allow read: if true; // Publicly readable for leaderboard/UI
+      allow create: if isAuthenticated() && isOwner(userId) && isValidUser(request.resource.data) && 
+                    (request.resource.data.role == 'student' || isAdmin());
+      allow update: if isAuthenticated() && (isOwner(userId) || isAdmin()) && isValidUser(request.resource.data) && 
+                    (request.resource.data.role == resource.data.role || isAdmin());
+    }
+
+    match /seminars/{seminarId} {
+      allow read: if true; // Publicly readable for registration
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /registrations/{regId} {
+      allow read: if isAuthenticated() && (isOwner(resource.data.studentUid) || isAdmin());
+      allow create: if isAuthenticated() && (isOwner(request.resource.data.studentUid) || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+
+    match /attendance/{attId} {
+      allow read: if true; // Publicly readable for leaderboard
+      allow create: if isAuthenticated() && (isOwner(request.resource.data.studentUid) || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+
+    match /certificates/{certId} {
+      allow read: if true; // Publicly readable for verification
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /certificateTemplates/{templateId} {
+      allow read: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /siteSettings/branding {
+      allow read: if true;
+    }
+
+    match /siteSettings/referral {
+      allow read: if true;
+    }
+
+    match /siteSettings/general {
+      allow read: if isAdmin();
+    }
+
+    match /siteSettings/{settingId} {
+      allow read: if isAdmin(); 
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /feedback/{feedbackId} {
+      allow read: if isAuthenticated() && (isOwner(resource.data.studentUid) || isAdmin());
+      allow create: if isAuthenticated() && (isOwner(request.resource.data.studentUid) || isAdmin());
+      allow update, delete: if isAdmin();
+    }
+
+    match /emailLogs/{logId} {
+      allow list: if isHardcodedAdmin() || isAdmin();
+      allow get: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+  }
+}
